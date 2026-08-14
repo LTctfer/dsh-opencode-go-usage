@@ -20,7 +20,13 @@ DSH（DeepSeek Harness）插件：**OpenCode Go 套餐用量查询**。
 
 ## 安装
 
-在 web profile 中安装：
+### 方式一：从 npm 安装（已发布）
+
+```bash
+dsh plugin --profile web add @dsh-ltctfer/dsh-opencode-go-usage
+```
+
+### 方式二：本地路径安装（开发调试）
 
 ```bash
 dsh plugin --profile web add "@dsh-ltctfer/dsh-opencode-go-usage@file:E:/dsh插件/dsh-opencode-go-usage"
