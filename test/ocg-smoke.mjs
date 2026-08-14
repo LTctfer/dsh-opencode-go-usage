@@ -7,7 +7,7 @@
 import {
   name, inject, Config, OPENCODE_GUIDANCE, apply,
   resolveApiKey, fetchUsage, normalizeUsage, USAGE_API, makeUsageRoute,
-} from '@ltctfer/dsh-opencode-go-usage'
+} from '@dsh-ltctfer/dsh-opencode-go-usage'
 
 let failures = 0
 function check(label, cond, extra = '') {

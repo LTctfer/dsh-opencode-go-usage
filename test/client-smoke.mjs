@@ -74,7 +74,7 @@ globalThis.document = {
     removeAttribute(name) { documentElementAttrs.delete(name) },
   },
   querySelector(sel) {
-    if (sel === 'style[data-plugin-css="' + '@ltctfer/dsh-opencode-go-usage/panel.css' + '"]') return null
+    if (sel === 'style[data-plugin-css="' + '@dsh-ltctfer/dsh-opencode-go-usage/panel.css' + '"]') return null
     if (sel === '[data-pane="conversation"]') return conversationColumn
     if (sel === '[data-pane="sidebar"], [class*="sidebarCol"]') return sidebarColumn
     return null
@@ -115,10 +115,10 @@ globalThis.require = (spec) => {
 
 // ------------------------------------------------------------ 加载 bundle
 // 动态 import：桩环境必须先于模块求值就绪（静态 import 会被提升）。
-await import('@ltctfer/dsh-opencode-go-usage/client')
+await import('@dsh-ltctfer/dsh-opencode-go-usage/client')
 const handoff = capturedHandoff
 check('bundle registered via __ModuleLoader__.load', handoff !== null)
-check('bundle id matches package', handoff?.id === '@ltctfer/dsh-opencode-go-usage', handoff?.id)
+check('bundle id matches package', handoff?.id === '@dsh-ltctfer/dsh-opencode-go-usage', handoff?.id)
 
 const exportsObj = handoff.factory(globalThis.require)
 check('inject is empty', Array.isArray(exportsObj.inject) && exportsObj.inject.length === 0)
@@ -127,8 +127,8 @@ check('apply exported', typeof exportsObj.apply === 'function')
 // CSS 注入
 const styleTag = headChildren.find((el) => el.tagName === 'STYLE')
 check('style tag injected', styleTag !== undefined)
-check('style tagged with plugin id', styleTag?.dataset.plugin === '@ltctfer/dsh-opencode-go-usage')
-check('style tagged with css id', styleTag?.dataset.pluginCss === '@ltctfer/dsh-opencode-go-usage/panel.css')
+check('style tagged with plugin id', styleTag?.dataset.plugin === '@dsh-ltctfer/dsh-opencode-go-usage')
+check('style tagged with css id', styleTag?.dataset.pluginCss === '@dsh-ltctfer/dsh-opencode-go-usage/panel.css')
 check('css contains card rules', styleTag?.textContent.includes('.ocgCard') === true)
 check('css contains activation rules', styleTag?.textContent.includes('data-dsh-ocg-active') === true)
 check('css uses theme variables', styleTag?.textContent.includes('--dsw-alias') === true)

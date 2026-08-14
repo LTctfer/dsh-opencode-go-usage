@@ -23,7 +23,7 @@ DSH（DeepSeek Harness）插件：**OpenCode Go 套餐用量查询**。
 在 web profile 中安装：
 
 ```bash
-dsh plugin --profile web add "@ltctfer/dsh-opencode-go-usage@file:E:/dsh插件/dsh-opencode-go-usage"
+dsh plugin --profile web add "@dsh-ltctfer/dsh-opencode-go-usage@file:E:/dsh插件/dsh-opencode-go-usage"
 ```
 
 然后在 profile 的 `cordis.patch.yml`（`~/.dsh/profiles/web/cordis.patch.yml`）追加：
@@ -31,7 +31,7 @@ dsh plugin --profile web add "@ltctfer/dsh-opencode-go-usage@file:E:/dsh插件/d
 ```yaml
 - insert:
     - id: opencode-go-usage
-      name: '@ltctfer/dsh-opencode-go-usage'
+      name: '@dsh-ltctfer/dsh-opencode-go-usage'
 ```
 
 重启 DSH Web GUI（或 `dsh web` 进程）后生效。
@@ -77,7 +77,7 @@ monthly  |   15% | ok     |      23d 7h | 2026/9/7 15:52:27
 └──────────────────────────┘  工具   └──────────────────────────────┘
 ```
 
-- 客户端 bundle 是 `window.__ModuleLoader__.load({id, factory})` 格式的手写文件，宿主经 `/plugins/@ltctfer/dsh-opencode-go-usage/client.js` 原样服务，**无需打包器**
+- 客户端 bundle 是 `window.__ModuleLoader__.load({id, factory})` 格式的手写文件，宿主经 `/plugins/@dsh-ltctfer/dsh-opencode-go-usage/client.js` 原样服务，**无需打包器**
 - 面板样式用壳的 `--dsw-alias-*` 主题变量，明暗主题自适应
 - 宿主侧多注册了一个只读 JSON 路由（`dsh.client` manifest + `exports["./client"]` 声明）
 
