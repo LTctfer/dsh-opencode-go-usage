@@ -120,6 +120,10 @@ node ocg-smoke.mjs       # 宿主侧：模块形状 / key 解析 / 真实 API / 
 node client-smoke.mjs    # 客户端：bundle 注册 / CSS 注入 / 挂载 / 入口点击 / 互踢 / 清理
 ```
 
+## 致谢
+
+感谢 [linux.do](https://linux.do/) 社区——DSH 插件开发与交流的宝贵阵地。
+
 ## License
 
 MIT
