@@ -7,6 +7,7 @@ DSH（DeepSeek Harness）插件：**OpenCode Go 套餐用量查询**。
 ## 功能
 
 - `opencode_usage` agent 工具：查询三个窗口的用量百分比、状态、重置时间（本地时区展示）
+- **设置页「opencodego」卡片**：DSH 设置 → 插件 → opencodego，可直接填入自己的 API key（secret，不显示明文、留空不修改），并调整 key 来源 / 超时 / 代理等参数，保存即时生效，无需改任何文件
 - **侧边栏「用量」可视化面板**（客户端插件，无需构建步骤的手写 bundle）：
   - 三条进度条（滚动 5 小时 / 每周 / 每月），按用量分级着色（<60% 绿 / 60-85% 黄 / ≥85% 红）
   - 显示百分比、状态、重置倒计时、重置时刻；`⟳` 手动刷新，打开面板自动刷新；面板右上角 `✕` 随时关闭
@@ -44,9 +45,11 @@ dsh plugin --profile web add "@dsh-ltctfer/dsh-opencode-go-usage@file:E:/dsh插�
 
 ## 配置项（设置页 / 组合条目 config）
 
+设置页「插件」标签下有 **opencodego** 卡片（侧边栏「用量」面板同款插件的设置入口），可直接填入 API key 与各参数，保存即时生效；也可在组合条目 config 里配置：
+
 | 字段 | 默认值 | 说明 |
 | --- | --- | --- |
-| `apiKey` | 无 | 字面 API key（sk-...），可选 |
+| `apiKey` | 无 | 字面 API key（sk-...），可选（卡片里填入即写此字段，留空不修改） |
 | `apiKeyId` | `opencode-go` | auth.json 中存放订阅 key 的条目名 |
 | `authFile` | `~/.local/share/opencode/auth.json` | opencode 认证文件路径 |
 | `baseURL` | `https://opencode.ai/zen/go/v1/usage` | API 端点 |
@@ -77,7 +80,9 @@ monthly  |   15% | ok     |      23d 7h | 2026/9/7 15:52:27
 ┌──────────────────────────┐        ┌──────────────────────────────┐
 │ lib/client.js（手写 bundle）│  fetch │ lib/routes.js                 │
 │  ├ 侧边栏「用量」入口（DOM 自愈） │ ─────▶ │  GET /api/dsh-opencode-     │
-│  └ 用量面板（React 进度条）    │  JSON  │  go-usage/usage（回环围栏）    │
+│  ├ 用量面板（React 进度条）    │  JSON  │  go-usage/usage（回环围栏）    │
+│  └ 设置卡片（opencodego）    │ ─────▶ │  GET/POST /api/dsh-opencode- │
+│                          │  JSON  │  go-usage/settings（回环围栏）  │
 │                          │        ├ lib/usage.js（key 解析+API 调用）│
 │ opencode_usage 工具       │ ◀───── │ lib/tools.js                  │
 └──────────────────────────┘  工具   └──────────────────────────────┘
@@ -86,6 +91,14 @@ monthly  |   15% | ok     |      23d 7h | 2026/9/7 15:52:27
 - 客户端 bundle 是 `window.__ModuleLoader__.load({id, factory})` 格式的手写文件，宿主经 `/plugins/@dsh-ltctfer/dsh-opencode-go-usage/client.js` 原样服务，**无需打包器**
 - 面板样式用壳的 `--dsw-alias-*` 主题变量，明暗主题自适应
 - 宿主侧多注册了一个只读 JSON 路由（`dsh.client` manifest + `exports["./client"]` 声明）
+
+## 设置卡片的原理
+
+DSH 设置页「插件」标签的官方设置表单走 `settingsScope` 服务，但宿主 apiproxy 只对**硬编码白名单**里的 namespace 开放（`agent-loop` / `shell` / `web-search-deepseek` 等），第三方插件的 namespace 一律返回「设置段不可用」。因此本插件自建了一个**loopback settings bridge**：
+
+- 宿主侧注册 `GET/POST /api/dsh-opencode-go-usage/settings`（与用量路由同一回环围栏：仅 127.0.0.1 + 同源标记放行），`GET` 返回脱敏后的 namespace 视图（schema / value / revision / writable），`POST` 把 path ops 交给官方 `settings.mutate` 落盘（校验、revision 锁、持久化与官方表单完全一致）；
+- 客户端「opencodego」卡片直接读写该路由，不经过官方 `settingsScope`；保存后宿主侧 `onChange` 会即时重载工具/面板的配置快照；
+- 设置路由独立于 `enabled` 开关注册——即使插件被关闭，设置页卡片仍可打开并重新启用。
 
 ## 说明与限制
 

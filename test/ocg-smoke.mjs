@@ -6,7 +6,7 @@
  */
 import {
   name, inject, Config, OPENCODE_GUIDANCE, apply,
-  resolveApiKey, fetchUsage, normalizeUsage, USAGE_API, makeUsageRoute,
+  resolveApiKey, fetchUsage, normalizeUsage, USAGE_API, SETTINGS_API, makeUsageRoute, makeSettingsRoute,
 } from '@dsh-ltctfer/dsh-opencode-go-usage'
 
 let failures = 0
@@ -74,7 +74,9 @@ check('tool registered: opencode_usage', registeredTools.some(t => t.name === 'o
 check('prompt section registered', registeredSections.some(s => s.name === 'plugin:dsh-opencode-go-usage'))
 check('prompt section order', registeredSections[0]?.order === 160, String(registeredSections[0]?.order))
 check('usage route registered', registeredRoutes.some(r => r.kind === 'exact' && r.path === '/api/dsh-opencode-go-usage/usage'))
+check('settings route registered', registeredRoutes.some(r => r.kind === 'exact' && r.path === '/api/dsh-opencode-go-usage/settings'))
 check('USAGE_API constant matches route', USAGE_API === '/api/dsh-opencode-go-usage/usage')
+check('SETTINGS_API constant matches route', SETTINGS_API === '/api/dsh-opencode-go-usage/settings')
 
 // 6. 工具执行（走 defineTool 包装，含参数校验）
 const tool = registeredTools.find(t => t.name === 'opencode_usage')
@@ -92,15 +94,19 @@ const renderedError = tool.output.render({}, { success: false, error: 'boom' }).
 check('error render mentions failure', renderedError.includes('failed') && renderedError.includes('boom'))
 console.log('\n--- rendered error ---\n' + renderedError)
 
-// 8. 禁用配置：enabled=false 时不注册任何表面
+// 8. 禁用配置：enabled=false 时不注册工具/宣告/usage 路由，但设置路由仍注册
+//    （设置卡片需要一直能打开，包括用来重新启用插件）
 registeredTools.length = 0
 registeredSections.length = 0
 registeredRoutes.length = 0
 apply(fakeCtx, { enabled: false })
-check('enabled=false registers nothing', registeredTools.length === 0 && registeredSections.length === 0 && registeredRoutes.length === 0)
+check('enabled=false registers no tool', registeredTools.length === 0)
+check('enabled=false registers no section', registeredSections.length === 0)
+check('enabled=false registers no usage route', registeredRoutes.some(r => r.path === '/api/dsh-opencode-go-usage/usage') === false)
+check('enabled=false still registers settings route', registeredRoutes.some(r => r.path === '/api/dsh-opencode-go-usage/settings'))
 
 // 9. 路由处理器（真实数据 + 回环围栏）
-const route = registeredRoutes[0] ?? makeUsageRoute(() => ({}))
+const route = makeUsageRoute(() => ({}))
 const responses = []
 const fakeRes = {
   writeHead(status, headers) { this.status = status; this.headers = headers },
@@ -118,6 +124,40 @@ const foreignReq = { socket: { remoteAddress: '10.0.0.5' }, headers: { host: '12
 await route.handler(foreignReq, forbiddenRes)
 check('route fences non-loopback (403)', forbiddenRes.status === 403, String(forbiddenRes.status))
 check('route 403 carries error', JSON.parse(forbiddenRes.payload).success === false)
+
+// 10. settings bridge 路由（describe / mutate / 围栏）
+const mutateCalls = []
+const settingsStub = {
+  writable: true,
+  documentPath: 'C:/settings.yaml',
+  describe: ({ redactSecrets }) => [{ ns: 'dsh-opencode-go-usage', schema: { type: 'object' }, value: { apiKeyId: 'opencode-go', enabled: true }, base: undefined, user: undefined, revision: 3 }],
+  mutate: async (_ns, ops, _expected) => { mutateCalls.push(ops) },
+}
+const bridgeCtx = { get: (key) => (key === 'settings' ? settingsStub : undefined) }
+const settingsRoute = makeSettingsRoute(bridgeCtx, 'dsh-opencode-go-usage')
+function bodyReq(payload, method = 'POST') {
+  const req = { socket: { remoteAddress: '127.0.0.1' }, headers: { host: '127.0.0.1:3080' }, method }
+  const listeners = {}
+  req.on = (ev, fn) => { listeners[ev] = fn; return req }
+  setImmediate(() => { listeners.data?.(Buffer.from(payload)); listeners.end?.() })
+  return req
+}
+const describedRes = { writeHead(status, headers) { this.status = status }, end(payload) { this.payload = payload } }
+await settingsRoute.handler({ socket: { remoteAddress: '127.0.0.1' }, headers: { host: '127.0.0.1:3080' }, method: 'GET' }, describedRes)
+const described = JSON.parse(describedRes.payload)
+check('settings route GET 200', describedRes.status === 200, String(describedRes.status))
+check('settings route describes namespace', described.success === true && described.value.ns === 'dsh-opencode-go-usage')
+check('settings route view has apiKeyId', described.value.value.apiKeyId === 'opencode-go')
+check('settings route carries revision', described.value.revision === 3)
+const mutatedRes = { writeHead(status, headers) { this.status = status }, end(payload) { this.payload = payload } }
+await settingsRoute.handler(bodyReq(JSON.stringify({ ops: [{ op: 'set', path: ['proxy'], value: 'http://127.0.0.1:7890' }], expectedRevision: 3 })), mutatedRes)
+const mutated = JSON.parse(mutatedRes.payload)
+check('settings route POST 200', mutatedRes.status === 200, String(mutatedRes.status))
+check('settings route POST ok', mutated.success === true)
+check('settings route forwards ops to settings.mutate', mutateCalls.length === 1 && mutateCalls[0][0].path[0] === 'proxy', JSON.stringify(mutateCalls))
+const bridgeForbidden = { writeHead(status, headers) { this.status = status }, end(payload) { this.payload = payload } }
+await settingsRoute.handler({ socket: { remoteAddress: '10.0.0.5' }, headers: { host: '127.0.0.1:3080' }, method: 'GET' }, bridgeForbidden)
+check('settings route fences non-loopback (403)', bridgeForbidden.status === 403, String(bridgeForbidden.status))
 
 console.log(`\n${failures === 0 ? 'ALL PASS' : failures + ' FAILURES'}`)
 process.exit(failures === 0 ? 0 : 1)

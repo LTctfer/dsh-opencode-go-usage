@@ -3,7 +3,8 @@
  *   node client-smoke.mjs
  * 用桩 DOM / 桩 loader 加载 lib/client.js（不经过打包器），验证：
  * bundle 注册、CSS 注入、exports 形状、apply() 挂载（含面板渲染路径）、
- * 侧边栏入口点击切换、跨面板激活事件、清理 disposer、路由路径一致性。
+ * 侧边栏入口点击切换、跨面板激活事件、设置卡片注册与标题、清理 disposer、
+ * 路由路径一致性。
  */
 import assert from 'node:assert'
 
@@ -89,12 +90,12 @@ globalThis.__ModuleLoader__ = {
   load(handoff) { capturedHandoff = handoff },
 }
 
-// React 桩：组件树只构建不渲染
+// React 桩：组件树只构建不渲染（useState 求值 init，让组件读到初始快照）
 globalThis.require = (spec) => {
   if (spec === 'react') {
     return {
       createElement: (type, props, ...children) => ({ type, props, children }),
-      useState: (init) => [init, () => {}],
+      useState: (init) => [typeof init === 'function' ? init() : init, () => {}],
       useEffect: () => {},
       useCallback: (fn) => fn,
     }
@@ -121,7 +122,9 @@ check('bundle registered via __ModuleLoader__.load', handoff !== null)
 check('bundle id matches package', handoff?.id === '@dsh-ltctfer/dsh-opencode-go-usage', handoff?.id)
 
 const exportsObj = handoff.factory(globalThis.require)
-check('inject is empty', Array.isArray(exportsObj.inject) && exportsObj.inject.length === 0)
+check('inject declares slots only', Array.isArray(exportsObj.inject)
+  && exportsObj.inject.length === 1
+  && exportsObj.inject.includes('slots'), exportsObj.inject?.join(','))
 check('apply exported', typeof exportsObj.apply === 'function')
 
 // CSS 注入
@@ -131,14 +134,42 @@ check('style tagged with plugin id', styleTag?.dataset.plugin === '@dsh-ltctfer/
 check('style tagged with css id', styleTag?.dataset.pluginCss === '@dsh-ltctfer/dsh-opencode-go-usage/panel.css')
 check('css contains card rules', styleTag?.textContent.includes('.ocgCard') === true)
 check('css contains activation rules', styleTag?.textContent.includes('data-dsh-ocg-active') === true)
+check('css contains settings-card rules', styleTag?.textContent.includes('.ocgsCard') === true)
 check('css uses theme variables', styleTag?.textContent.includes('--dsw-alias') === true)
 
 // apply() 挂载
 let effectDisposer = null
+let slotInjected = []
+let registeredCards = []
+let settingsFetches = []
+// fetch 桩：settings bridge GET 返回 ready 视图（模拟宿主路由）
+globalThis.fetch = async (url, options) => {
+  if (String(url) === '/api/dsh-opencode-go-usage/settings' && (options === undefined || options.method === undefined || options.method === 'GET')) {
+    settingsFetches.push('GET')
+    return {
+      ok: true,
+      status: 200,
+      json: async () => ({ success: true, value: { ns: 'dsh-opencode-go-usage', value: { apiKeyId: 'opencode-go', enabled: true }, revision: 3, writable: true } }),
+    }
+  }
+  if (String(url) === '/api/dsh-opencode-go-usage/settings' && options?.method === 'POST') {
+    settingsFetches.push('POST')
+    return {
+      ok: true,
+      status: 200,
+      json: async () => ({ success: true, value: { ns: 'dsh-opencode-go-usage', value: { apiKeyId: 'opencode-go', enabled: true }, revision: 4, writable: true } }),
+    }
+  }
+  throw new Error('unexpected fetch: ' + url)
+}
 const ctx = {
   effect(fn) {
     effectDisposer = fn()
     return () => { if (typeof effectDisposer === 'function') effectDisposer() }
+  },
+  slots: {
+    inject(name, fn) { slotInjected.push({ name, fn }) },
+    register(desc, comp) { registeredCards.push({ desc, comp }); return () => {} },
   },
 }
 exportsObj.apply(ctx)
@@ -146,6 +177,78 @@ check('react root created in conversation column', createdRoot !== null)
 check('panel element rendered', renderedElement !== null)
 check('rendered UsagePanel', renderedElement?.type?.name === 'UsagePanel', renderedElement?.type?.name)
 check('panel initially inactive', documentElementAttrs.has('data-dsh-ocg-active') === false)
+
+// 设置卡片：slot 注入、卡片注册、bridge fetch 与标题
+const cardSlot = slotInjected.find((s) => s.name === 'settings.plugin.item')
+check('settings.plugin.item slot injected', cardSlot !== undefined)
+if (cardSlot !== undefined) {
+  const gen = cardSlot.fn()
+  gen.next() // 驱动到 yield：register 桩被调用
+}
+check('settings card registered', registeredCards.length === 1, String(registeredCards.length))
+check('card id is opencode-go-usage', registeredCards[0]?.desc?.id === 'opencode-go-usage', registeredCards[0]?.desc?.id)
+const injectedScope = registeredCards[0]?.desc?.inject?.()?.scope
+check('card injects a bridge scope', injectedScope !== undefined
+  && typeof injectedScope.getSnapshot === 'function'
+  && typeof injectedScope.set === 'function'
+  && typeof injectedScope.unset === 'function')
+check('card component renders', typeof registeredCards[0]?.comp === 'function')
+check('settings bridge fetched on mount', settingsFetches.length >= 1, String(settingsFetches.length))
+function findText(node, text) {
+  if (node === null || node === undefined) return false
+  if (typeof node === 'string') return node === text
+  if (Array.isArray(node)) return node.some((c) => findText(c, text))
+  if (Array.isArray(node.children)) {
+    if (node.children.some((c) => c === text)) return true
+    return node.children.some((c) => findText(c, text))
+  }
+  return false
+}
+function findButtonByLabel(node, label) {
+  if (node === null || node === undefined || typeof node !== 'object') return null
+  if (node.type === 'button' && node.props?.['aria-label'] === label) return node
+  if (Array.isArray(node)) {
+    for (const child of node) {
+      const found = findButtonByLabel(child, label)
+      if (found !== null) return found
+    }
+  }
+  if (Array.isArray(node.children)) {
+    for (const child of node.children) {
+      const found = findButtonByLabel(child, label)
+      if (found !== null) return found
+    }
+  }
+  return null
+}
+// 默认折叠：标题可见，字段不可见，头是可点击的展开按钮
+const collapsedTree = registeredCards[0]?.comp({ scope: injectedScope })
+check('card titled "opencodego" (collapsed)', findText(collapsedTree, 'opencodego'))
+check('card collapsed by default (no API Key field)', findText(collapsedTree, 'API Key') === false)
+check('disclosure button present (aria-expanded=false)', findButtonByLabel(collapsedTree, '展开设置：opencodego') !== null)
+// 等待 bridge fetch 完成后再构建展开树，字段应出现
+await new Promise((resolve) => setTimeout(resolve, 10))
+const readyTree = registeredCards[0]?.comp({ scope: injectedScope, openDefault: true })
+check('expanded card shows API Key field after load', findText(readyTree, 'API Key'))
+check('expanded card keeps disclosure state', findButtonByLabel(readyTree, '收起设置：opencodego') !== null)
+function findInputValue(node, id) {
+  if (node === null || node === undefined || typeof node !== 'object') return undefined
+  if (node.type === 'input' && node.props?.id === id) return node.props.value
+  if (Array.isArray(node)) {
+    for (const child of node) {
+      const found = findInputValue(child, id)
+      if (found !== undefined) return found
+    }
+  }
+  if (Array.isArray(node.children)) {
+    for (const child of node.children) {
+      const found = findInputValue(child, id)
+      if (found !== undefined) return found
+    }
+  }
+  return undefined
+}
+check('expanded card shows saved apiKeyId value', findInputValue(readyTree, 'ocgs-apiKeyId') === 'opencode-go')
 
 // 侧边栏入口：找到注入的 entry 按钮并点击
 const entry = sidebarRootEl.children.find((el) => el.dataset?.dshOcgEntry === '')

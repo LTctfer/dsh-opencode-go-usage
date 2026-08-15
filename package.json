@@ -25,7 +25,9 @@
   },
   "dsh": {
     "client": {
-      "inject": [],
+      "inject": [
+        "slots"
+      ],
       "platform": "web"
     }
   },
